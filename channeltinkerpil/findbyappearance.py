@@ -63,7 +63,7 @@ def populateVisuallySimilar(imagePath, dirPath, limit=10,
             image = Image.open(imagePath)
             echo1("* loaded \"{}\"".format(imagePath))
         except PIL.UnidentifiedImageError as ex:
-            echo1("* Error opening {}.format(imagePath)")
+            echo1("* Error opening {}: {}".format(imagePath, ex))
             # Do not continue, because the base image is
             # necessary.
             raise ex
@@ -101,7 +101,7 @@ def populateVisuallySimilar(imagePath, dirPath, limit=10,
         try:
             head = Image.open(subPath)
         except PIL.UnidentifiedImageError as ex:
-            echo1("* Error opening {}: {}".format(imagePath, ex))
+            echo1("* Error opening {}: {}".format(subPath, ex))
             continue
         w = max(image.size[0], head.size[0])
         h = max(image.size[1], head.size[1])
