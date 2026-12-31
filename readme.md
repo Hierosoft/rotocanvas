@@ -190,6 +190,24 @@ module called channeltinker that is currently only available here.
 In GIMP, you can manipulate color and alpha using new "Channel Tinker"
 sub-menu in the GIMP "Colors" menu.
 
+### Find shadow and highlight samples
+
+```python
+from channeltinker.extrema import select_darkest_lightest
+
+dark, light = select_darkest_lightest(image)
+if dark is not None:
+    dark_position, dark_color = dark
+    light_position, light_color = light
+```
+
+Pass a grayscale, RGB or RGBA image. Use `image.convert("RGBA")` for
+a Pillow palette image. The function returns original pixel values and
+their coordinates, so a white balance tool can sample the source image
+without changing it. It compares the mean of the RGB channels, skips
+fully transparent pixels and keeps the first match in row order.
+Both results are `None` when no pixels are visible.
+
 ### Install GIMP Plugin
 #### Linux
 See [setup-channeltinkergimp.sh](setup-channeltinkergimp.sh).
