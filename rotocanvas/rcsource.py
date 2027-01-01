@@ -14,7 +14,7 @@ except ModuleNotFoundError:
     print("[rcsource] Using {} for modules.".format(modules))
     from rcsettings import settings
 
-from ffmpegtime import FFMPEGTime  # noqa: E402
+from ffmpegtime import FFMPEGTime, parse_frame_rate  # noqa: E402
 from util import split_frame_name  # noqa: E402
 from util import get_frame_name  # noqa: E402
 opencv_enabled = False
@@ -107,13 +107,13 @@ class RCSource:
             print("[rcsource init] _minDigits: {}"
                   "".format(self._minDigits))
 
+        self._vidPath = os.fspath(vidPath)
         self._vidPathNoExt = os.path.splitext(vidPath)[0]
         self.fpsStr = fpsStr
 
     @property
     def vidPath(self):
-        frame = self._first if self._first is not None else ""
-        return self._vidPathNoExt + frame + self._ext
+        return self._vidPath
 
     def isImageSequence(self):
         if (self._first is None) and (self._ext in self._extensions):
@@ -123,13 +123,7 @@ class RCSource:
 
     @property
     def fpsStrDecimal(self):
-        if "/" in self.fpsStr:
-            parts = self.fpsStr.split("/")
-            if len(parts) != 2:
-                raise ValueError("The fractional framerate must be in"
-                                 "exactly two parts but is in {}: {}"
-                                 "".format(len(parts), self.fpsStr))
-            return float(parts[0]) / float(parts[1])
+        return float(parse_frame_rate(self.fpsStr))
 
     def getAllFrameNumbers(self):
         if self._first is not None:
@@ -153,10 +147,12 @@ class RCSource:
                           onlyFrames=None):
         """Perform AI super-resolution on all frames.
         Args:
-            onlyFrames (Optional[list[str]]): If not None, extract only
+            onlyTimes (Optional[list[str]]): If not None, extract only
                 individual frames using this list of times (each time is
                 for one frame). Each time must be a timecode string such
-                as 00:02:35 or 00:02:35.345.
+                as 00:02:35 or 00:02:35.345. For constant-rate video,
+                the frame containing that time is selected using the
+                source rate, e.g. "30000/1001".
             forceRatio (Optional[tuple[int]]): If specified, this must
                 be a 2 element tuple or list of numbers that together
                 describe the final ratio.
@@ -185,31 +181,20 @@ class RCSource:
                 clarity.
         """
         if minDigits is None:
-            if self._minDigits is not None:
-                minDigits = self._minDigits
+            minDigits = self._minDigits if self._minDigits is not None else 6
         settings.assertOpenCV()
         dimNumbers = (0, 1)
         if preserveDim not in dimNumbers:
             raise RuntimeError("Only 0 (width) and 1 (height) are video"
                                " dimensions.")
-        onlyOne = True
 
-        if self.isImageSequence():
-            thisFrame = self._first
-
-        atList = None
         if onlyTimes is not None:
-            # TIMES
-            if self.isImageSequence():
-                atList = onlyTimes
-                onlyTimes = [self._first]
-                onlyOne = True
-            else:
-                raise NotImplementedError("You must specify a time list"
-                                          "unless you use an image.")
+            atList = onlyTimes
         elif onlyFrames is not None:
             # FRAMES
             atList = onlyFrames
+        elif not self.isImageSequence():
+            raise ValueError("Specify onlyTimes for video input")
         else:
             p = os.path.dirname(self.vidPath)
             lde = ["." + ext.lower() for ext in self._extensions]
@@ -235,7 +220,6 @@ class RCSource:
         # framesPath = os.path.join(self._dir)
         print("[sr] isImageSequence: {}".format(self.isImageSequence()))
         for atS in atList:
-            timeStr = None
             if self.isImageSequence():
                 thisFrame = atS
                 outDir = os.path.join(self._dir, "scaled")
@@ -250,13 +234,9 @@ class RCSource:
                     )
 
             else:
-                timeStr = atS
-                # tmpSuffix = timeStr.replace(":", "_")
-                thisTime = FFMPEGTime(timeStr, self.fpsStrDecimal)
+                thisTime = FFMPEGTime(atS, self.fpsStr)
                 thisFrame = thisTime.getFrameNumber()
-                # vidNameNoExt = os.path.split(self._vidPathNoExt)[-1]
-                # paddedNum = "{}-{}".format(vidNameNoExt, thisFrame)
-                paddedNum = str(int(thisFrame)).zfill(minDigits)
+                paddedNum = str(thisFrame).zfill(minDigits)
                 outDir = "{}_{}".format(self._vidPathNoExt, outFmt)
                 outName = "{}.{}".format(paddedNum, outFmt)
             print("outName: {}".format(outName))
@@ -266,22 +246,9 @@ class RCSource:
                 os.makedirs(outDir)
 
             if not self.isImageSequence():
-                # print("paddedNum: {}".format(paddedNum))
-                # print("outName: {}".format(outName))
-                # print("outDir: {}".format(outDir))
-                # print("outPath: {}".format(outPath))
-                # exit(1)
-                # See llogan's answer edited Dec 20 '14 at 2:08
-                # answered Dec 19 '14 at 19:55
-                # on https://stackoverflow.com/questions/27568254/how-to-extract-1-screenshot-for-a-video-with-ffmpeg-at-a-given-time  # noqa: E501
-                # ffmpeg -ss $thisTimeCode -i "$vidPath" -vframes 1 -q:v 2 "$tmpImPath-$tmpSuffix.jpg"  # noqa: E501
-                # ffmpeg -ss $thisTimeCode -i "$vidPath" -vframes 1 "$tmpImPath-$tmpSuffix.png"  # noqa: E501
-
-                # extract by frame number:
-                #   ffmpeg -i in.mp4 -vf select='eq(n\,100)+eq(n\,184)+eq(n\,213)'  # noqa: E501
-                #     -vsync 0 frames%d.jpg
-                cmdParts = [self.thisFFMpeg, "-y", "-i", self.vidPath, "-ss",
-                            timeStr, "-vframes", "1"]
+                seek = "{:.6f}".format(thisTime.getSeekSeconds())
+                cmdParts = [settings.thisFFMpeg, "-y", "-ss", seek,
+                            "-i", self.vidPath, "-vframes", "1"]
                 oFLower = outFmt.lower()
                 if (oFLower == "jpg") or (oFLower == "jpeg"):
                     cmdParts.append("-qscale:v")
